@@ -7,7 +7,7 @@ import { InviteForm } from '@/components/trips/InviteForm';
 import { useTripContext } from '@/components/trips/TripContext';
 import { useToast } from '@/components/Toaster';
 import { Avatar, Badge, Button, Card, Modal } from '@/components/ui';
-import { download, errorMessage } from '@/lib/api';
+import { api, download, errorMessage } from '@/lib/api';
 import { dayColor } from '@/lib/constants';
 import { capitalize, dayDate, formatDate, formatMoney, tripDays } from '@/lib/format';
 import { useChecklist, useExpenses, useJournal, usePlaces } from '@/lib/hooks';
@@ -28,15 +28,21 @@ export default function TripOverviewPage() {
   const packed = checklist.filter((i) => i.isPacked).length;
   const p = trip.preferences;
 
+  /** Downloads the PDF and, at the same time, emails a copy to the logged-in user. */
   async function exportPdf() {
     setExporting(true);
-    try {
-      await download(`/trips/${trip._id}/export`, `${trip.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-itinerary.pdf`);
-    } catch (err) {
-      toast(errorMessage(err), 'error');
-    } finally {
-      setExporting(false);
+    const [file, mail] = await Promise.allSettled([
+      download(`/trips/${trip._id}/export`, `${trip.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-itinerary.pdf`),
+      api<{ sentTo: string }>(`/trips/${trip._id}/export/email`, { method: 'POST' }),
+    ]);
+    if (file.status === 'rejected') {
+      toast(mail.status === 'fulfilled' ? `The download failed, but the PDF was sent to ${mail.value.sentTo}` : errorMessage(file.reason), 'error');
+    } else if (mail.status === 'fulfilled') {
+      toast(`PDF downloaded and a copy was sent to ${mail.value.sentTo}`);
+    } else {
+      toast(`PDF downloaded, but the email could not be sent: ${errorMessage(mail.reason)}`, 'error');
     }
+    setExporting(false);
   }
 
   const stats = [
@@ -73,7 +79,7 @@ export default function TripOverviewPage() {
         <Card className="lg:col-span-2">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-semibold">Day by day</h2>
-            <Button size="sm" variant="secondary" loading={exporting} icon={<FileDown className="size-4" aria-hidden />} onClick={exportPdf}>
+            <Button size="sm" variant="secondary" loading={exporting} title="Downloads the PDF and emails you a copy" icon={<FileDown className="size-4" aria-hidden />} onClick={exportPdf}>
               Export PDF
             </Button>
           </div>

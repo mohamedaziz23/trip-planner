@@ -29,6 +29,14 @@ const router = Router();
 /** Optional captcha fields accepted by the protected forms. */
 const captchaFields = { captchaId: z.string().max(64).optional(), captchaAnswer: z.string().max(20).optional() };
 
+/**
+ * Native apps (Flutter) cannot rely on the httpOnly cookie, so when they send the header
+ * `X-Client-Type: native` the refresh token is also returned in the body, and accepted from the body.
+ */
+const isNative = (req: Request) => req.get('X-Client-Type') === 'native';
+const refreshFrom = (req: Request) =>
+  (req.cookies?.[REFRESH_COOKIE] as string | undefined) ?? (isNative(req) ? (req.body?.refreshToken as string | undefined) : undefined);
+
 /** Opens a session and records where the user connected from (IP, device, time). */
 async function startSession(req: Request, res: Response, user: UserDoc, method: 'login' | 'register') {
   const refresh = issueRefreshToken(user);
@@ -41,7 +49,7 @@ async function startSession(req: Request, res: Response, user: UserDoc, method: 
   ) as typeof user.loginHistory;
   await user.save();
   setRefreshCookie(res, refresh);
-  return { user: user.toJSON(), accessToken: signAccessToken(user) };
+  return { user: user.toJSON(), accessToken: signAccessToken(user), ...(isNative(req) && { refreshToken: refresh }) };
 }
 
 /** New captcha challenge (SVG image + id). The answer is never sent to the client. */
@@ -95,7 +103,7 @@ router.post('/login', authLimiter, async (req, res) => {
 
 /** Exchanges the refresh cookie for a new access token; the refresh token is rotated on use. */
 router.post('/refresh', async (req, res) => {
-  const token = req.cookies?.[REFRESH_COOKIE] as string | undefined;
+  const token = refreshFrom(req);
   if (!token) throw ApiError.unauthorized('No refresh token');
   let payload;
   try {
@@ -119,11 +127,11 @@ router.post('/refresh', async (req, res) => {
   const refresh = issueRefreshToken(user);
   await user.save();
   setRefreshCookie(res, refresh);
-  send(res, { user: user.toJSON(), accessToken: signAccessToken(user) }, 'Token refreshed');
+  send(res, { user: user.toJSON(), accessToken: signAccessToken(user), ...(isNative(req) && { refreshToken: refresh }) }, 'Token refreshed');
 });
 
 router.post('/logout', async (req, res) => {
-  const token = req.cookies?.[REFRESH_COOKIE] as string | undefined;
+  const token = refreshFrom(req);
   if (token) {
     try {
       const payload = verifyRefreshToken(token);

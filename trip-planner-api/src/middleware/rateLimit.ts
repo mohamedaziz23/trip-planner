@@ -21,6 +21,15 @@ export const inviteLimiter = rateLimit({
   message: tooMany,
 });
 
+/** Emailing the itinerary PDF to yourself: 10 per hour per IP. */
+export const exportMailLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: tooMany,
+});
+
 /** Each assistant turn is one call to the (free-tier) LLM: 40 turns per 15 minutes per IP. */
 export const aiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

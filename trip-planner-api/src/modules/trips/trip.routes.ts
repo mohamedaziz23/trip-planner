@@ -6,11 +6,12 @@ import { assertNotStale } from '../../lib/sync';
 import { imageUpload, storeImage } from '../../lib/upload';
 import { assertObjectId, body, clientUpdatedAt, escapeRegex, listQuery, objectId, query, toSort } from '../../lib/validate';
 import { currentUser, requireAuth } from '../../middleware/auth';
-import { inviteLimiter } from '../../middleware/rateLimit';
+import { sendMail } from '../../lib/mailer';
+import { exportMailLimiter, inviteLimiter } from '../../middleware/rateLimit';
 import { isOwner, loadTripForMember, loadTripForOwner } from '../../middleware/tripAccess';
 import { UserModel } from '../users/user.model';
 import { PlaceModel } from '../places/place.model';
-import { ExpenseModel } from '../expenses/expense.model';
+import { EXPENSE_CATEGORIES, ExpenseModel } from '../expenses/expense.model';
 import { ChecklistItemModel } from '../checklist/checklist.model';
 import { JournalEntryModel } from '../journal/journal.model';
 import { syncChecklist } from '../checklist/generator';
@@ -18,6 +19,8 @@ import { ACCOMMODATIONS, ACTIVITIES, SPECIAL_NEEDS, TRANSPORTS, TRIP_TYPES, Trip
 import { TripInvitationModel } from './invitation.model';
 import { sendTripInvitation } from './invitation.service';
 import { TRIP_POPULATE, deleteTripCascade } from './trip.service';
+import { PassThrough } from 'node:stream';
+import { exportFilename, renderTripPdf } from '../users/export.service';
 
 const router = Router();
 
@@ -43,6 +46,8 @@ const tripFields = {
   budget: z.number().min(0).max(10_000_000),
   baseCurrency: z.string().length(3).toUpperCase(),
   preferences: preferencesSchema,
+  // planned spending per expense category (from the AI plan)
+  budgetPlan: z.record(z.enum(EXPENSE_CATEGORIES), z.number().min(0).max(10_000_000)).optional(),
 };
 
 const createSchema = z
@@ -194,6 +199,47 @@ router.delete('/trips/:tripId/members/:userId', async (req, res) => {
   trip.members = trip.members.filter((m) => m.user.toString() !== target) as typeof trip.members;
   await trip.save();
   send(res, await tripJson(trip), target === me ? 'You left the trip' : 'Participant removed');
+});
+
+// ---------------------------------------------------------------- export by email
+// (share links and the PDF download live in users/sharing.routes.ts)
+
+/** Renders the itinerary PDF into memory so it can be attached to an email. */
+async function renderPdfBuffer(trip: TripDoc, places: Parameters<typeof renderTripPdf>[1]): Promise<Buffer> {
+  const sink = new PassThrough();
+  const chunks: Buffer[] = [];
+  sink.on('data', (chunk: Buffer) => chunks.push(chunk));
+  const ended = new Promise<void>((resolve, reject) => {
+    sink.on('end', resolve);
+    sink.on('error', reject);
+  });
+  await renderTripPdf(trip, places, sink, { publicView: false });
+  await ended;
+  return Buffer.concat(chunks);
+}
+
+/** Emails the itinerary PDF to the logged-in user's own address (never to anyone else). */
+router.post('/trips/:tripId/export/email', exportMailLimiter, async (req, res) => {
+  const trip = await loadTripForMember(req);
+  const me = await UserModel.findById(currentUser(req).id).select('name email').lean();
+  if (!me) throw ApiError.unauthorized();
+  const places = await PlaceModel.find({ trip: trip._id }).sort({ day: 1, order: 1 }).lean();
+  await trip.populate(TRIP_POPULATE);
+  const pdf = await renderPdfBuffer(trip, places);
+  const text = [
+    `Hello ${me.name},`,
+    ``,
+    `Here is the itinerary of "${trip.title}" (${trip.destination}, ${trip.startDate.toISOString().slice(0, 10)} to ${trip.endDate.toISOString().slice(0, 10)}) as a PDF, as you requested.`,
+    ``,
+    `Trip Planner`,
+  ].join('\n');
+  try {
+    await sendMail(me.email, `Your itinerary: ${trip.title}`, text, [{ filename: exportFilename(trip), content: pdf, contentType: 'application/pdf' }]);
+  } catch (err) {
+    console.error('[export] email could not be sent', err);
+    throw new ApiError(502, 'The email could not be sent - the PDF can still be downloaded');
+  }
+  send(res, { sentTo: me.email }, `PDF sent to ${me.email}`);
 });
 
 export default router;

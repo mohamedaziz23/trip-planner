@@ -43,7 +43,7 @@ src/
 
 | Module | Method & path | Notes |
 |---|---|---|
-| Auth | `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout` | access token 15 min (Bearer), refresh token 7 days in an httpOnly cookie, rotated on use |
+| Auth | `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout` | access token 15 min (Bearer), refresh token 7 days in an httpOnly cookie, rotated on use. Native apps (Flutter) send `X-Client-Type: native`: the refresh token is then also returned in the body and accepted from the body |
 | | `POST /auth/forgot-password`, `/auth/reset-password` | link printed in the console when SMTP is not configured |
 | | `GET /auth/captcha` | self-hosted SVG captcha (5 min, single use); required on register and forgot-password, and on login after 3 failures for the same email |
 | Users | `GET/PATCH/DELETE /users/me` | delete anonymises forum posts and deletes owned trips; includes `lastLoginIp` and `loginHistory` (last 10 logins: IP, device, date) |

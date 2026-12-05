@@ -43,6 +43,8 @@ const tripSchema = new Schema(
     baseCurrency: { type: String, required: true, uppercase: true, minlength: 3, maxlength: 3 },
     coverUrl: { type: String, default: null },
     preferences: { type: preferencesSchema, default: () => ({}) },
+    // planned spending per expense category (accepted from the AI plan or typed in); same currency as baseCurrency
+    budgetPlan: { type: Schema.Types.Mixed, default: undefined },
     owner: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     members: { type: [memberSchema], default: [] },
     shareToken: { type: String, default: undefined },

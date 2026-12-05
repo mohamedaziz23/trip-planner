@@ -8,13 +8,16 @@ function str(name: string, fallback?: string): string {
 }
 
 const nodeEnv = str('NODE_ENV', 'development');
+// CLIENT_ORIGIN may list several front ends separated by commas; the first one is used in email links.
+const clientOrigins = str('CLIENT_ORIGIN', 'http://localhost:3000').split(',').map((s) => s.trim()).filter(Boolean);
 
 export const env = {
   nodeEnv,
   isProd: nodeEnv === 'production',
   port: Number(str('PORT', '4000')),
   apiPublicUrl: str('API_PUBLIC_URL', 'http://localhost:4000'),
-  clientOrigin: str('CLIENT_ORIGIN', 'http://localhost:3000'),
+  clientOrigin: clientOrigins[0]!,
+  clientOrigins,
   trustProxy: Number(str('TRUST_PROXY', '1')),
   mongoUri: str('MONGODB_URI', 'mongodb://127.0.0.1:27017/trip-planner?directConnection=true'),
   jwtAccessSecret: str('JWT_ACCESS_SECRET', nodeEnv === 'production' ? undefined : 'dev-access-secret'),
@@ -42,7 +45,8 @@ export const env = {
   },
   // set CAPTCHA_ENABLED=false to switch captchas off (automated tests)
   captchaEnabled: str('CAPTCHA_ENABLED', 'true') !== 'false',
-  geminiApiKey: str('GEMINI_API_KEY', ''),
+  // journal AI features: GEMINI_API_KEY, or the assistant's AI_API_KEY when AI_PROVIDER is gemini (same Google key)
+  geminiApiKey: str('GEMINI_API_KEY', str('AI_PROVIDER', 'gemini').toLowerCase() === 'gemini' ? str('AI_API_KEY', '') : ''),
   geminiModel: str('GEMINI_MODEL', 'gemini-2.5-flash'),
   ratesApiUrl: str('RATES_API_URL', 'https://open.er-api.com/v6/latest'),
   osrmUrl: str('OSRM_URL', 'https://router.project-osrm.org'),

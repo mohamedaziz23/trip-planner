@@ -92,8 +92,13 @@ trip-planner-web/        Front PWA Next.js
   src/components/        coque d'application, kit d'interface, carte, formulaires, assistant, graphiques
   src/lib/               client API, authentification, IndexedDB, moteur de synchronisation, push
   public/sw.js           service worker
+trip-planner-flutter/    Application Flutter (Android, iOS, web) : même API, mêmes modules (voir ci-dessous)
 docs/                    spécification métier et fiches par membre (PDF)
 ```
+
+### Client Flutter
+
+Le dossier [`trip-planner-flutter/`](trip-planner-flutter/README.md) contient une version **Flutter** de l'application. Elle réutilise l'API Express sans la réécrire et reprend les 7 modules, le mode hors ligne (base locale Hive + file d'écritures rejouée) et l'assistant IA. Seuls deux changements rétro-compatibles ont été faits côté API : un **mode natif** pour l'authentification (le token de rafraîchissement transite dans le corps au lieu d'un cookie, avec l'en-tête `X-Client-Type: native`) et une liste d'origines CORS (`CLIENT_ORIGIN` accepte plusieurs valeurs séparées par des virgules). Le PWA fonctionne comme avant. Voir le [README du client Flutter](trip-planner-flutter/README.md) pour le lancement, la construction de l'APK et les limites.
 
 ---
 
@@ -138,7 +143,7 @@ Le compte de démonstration possède le voyage « Long weekend in Lisbon » (9 l
 
 | Variable | Usage |
 |---|---|
-| `PORT`, `CLIENT_ORIGIN`, `API_PUBLIC_URL` | Port de l'API, origine du front (CORS **et** liens des emails), URL publique |
+| `PORT`, `CLIENT_ORIGIN`, `API_PUBLIC_URL` | Port de l'API, origine(s) du front (CORS ; plusieurs valeurs séparées par des virgules, **la première est utilisée dans les liens des emails**), URL publique |
 | `MONGODB_URI` | Connexion MongoDB |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | Secrets JWT (obligatoires en production) |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Notifications push (générées par `npm run vapid`) |
@@ -252,6 +257,7 @@ Toutes les réponses suivent l'enveloppe `{ data, message, errors }`.
 | `POST /invitations/:token/accept` | connecté | Rejoint le voyage (l'email du compte doit être l'adresse invitée) |
 | `GET /ai/status` | public | Indique si l'assistant IA est configuré |
 | `POST /ai/trip-assistant` | connecté | Un tour de conversation de l'assistant (voir 5.7) |
+| `POST /trips/:id/ai/plan` | participant | Propose un plan IA (lieux par jour, budget prévu par catégorie, éléments de checklist propres à la destination). Ne sauvegarde rien : le client enregistre ensuite les propositions par les routes habituelles, donc tout reste modifiable |
 
 ### 5.5 Règles métier
 

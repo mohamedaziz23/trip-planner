@@ -26,7 +26,7 @@ if (!aiEnabled) {
   console.warn('[ai] trip assistant disabled - set AI_PROVIDER and AI_API_KEY in .env (see .env.example)');
 }
 
-const TIMEOUT_MS = 30_000;
+const TIMEOUT_MS = 60_000;
 
 /** Statuses worth one more try: free tiers sometimes answer a one-off 403 or a 5xx on a valid request. */
 const TRANSIENT = new Set([403, 500, 502, 503, 504]);

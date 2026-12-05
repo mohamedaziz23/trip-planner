@@ -10,11 +10,18 @@ const transport = env.smtp.host
     })
   : null;
 
+export interface MailAttachment {
+  filename: string;
+  content: Buffer;
+  contentType: string;
+}
+
 /** Sends an email, or prints it to the console when no SMTP server is configured. */
-export async function sendMail(to: string, subject: string, text: string): Promise<void> {
+export async function sendMail(to: string, subject: string, text: string, attachments: MailAttachment[] = []): Promise<void> {
   if (!transport) {
-    console.log(`\n[mail] (no SMTP configured)\nTo: ${to}\nSubject: ${subject}\n\n${text}\n`);
+    const files = attachments.map((a) => `${a.filename} (${a.content.length} bytes)`).join(', ');
+    console.log(`\n[mail] (no SMTP configured)\nTo: ${to}\nSubject: ${subject}\n${files ? `Attachments: ${files}\n` : ''}\n${text}\n`);
     return;
   }
-  await transport.sendMail({ from: env.smtp.from, to, subject, text });
+  await transport.sendMail({ from: env.smtp.from, to, subject, text, attachments });
 }

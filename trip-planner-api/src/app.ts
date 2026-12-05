@@ -14,6 +14,7 @@ import adminRoutes from './modules/users/admin.routes';
 import tripRoutes from './modules/trips/trip.routes';
 import invitationRoutes from './modules/trips/invitation.routes';
 import assistantRoutes from './modules/trips/assistant.routes';
+import planRoutes from './modules/trips/plan.routes';
 import placeRoutes from './modules/places/place.routes';
 import expenseRoutes from './modules/expenses/expense.routes';
 import checklistRoutes from './modules/checklist/checklist.routes';
@@ -29,7 +30,14 @@ export function createApp() {
   app.disable('x-powered-by');
 
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-  app.use(cors({ origin: env.clientOrigin, credentials: true }));
+  // Allowed front ends: CLIENT_ORIGIN, plus any localhost port in development (`flutter run -d edge` picks a random port).
+  const localhostOrigin = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+  app.use(
+    cors({
+      origin: (origin, callback) => callback(null, !origin || env.clientOrigins.includes(origin) || (!env.isProd && localhostOrigin.test(origin))),
+      credentials: true,
+    }),
+  );
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
   if (!env.isProd) app.use(morgan('dev'));
@@ -47,6 +55,7 @@ export function createApp() {
   api.use(tripRoutes);
   api.use(invitationRoutes);
   api.use(assistantRoutes);
+  api.use(planRoutes);
   api.use(placeRoutes);
   api.use(expenseRoutes);
   api.use(checklistRoutes);
