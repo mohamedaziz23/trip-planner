@@ -115,7 +115,9 @@ class ApiClient {
         ),
       );
     } on DioException catch (e) {
-      throw NetworkException('You appear to be offline', e);
+      // a slow server is not an offline device: say so (still a NetworkException so queued writes are kept and retried)
+      final slow = e.type == DioExceptionType.receiveTimeout || e.type == DioExceptionType.sendTimeout;
+      throw NetworkException(slow ? 'The server took too long to answer. Please try again.' : 'You appear to be offline', e);
     }
   }
 
@@ -143,6 +145,7 @@ class ApiClient {
     FormData? form,
     bool auth = true,
     bool optionalAuth = false,
+    Duration? receiveTimeout,
   }) async {
     String? token;
     if (optionalAuth) {
@@ -150,10 +153,10 @@ class ApiClient {
     } else if (auth) {
       token = _store.accessToken ?? await refreshSession();
     }
-    var res = await _raw(method, path, body: body, query: query, form: form?.clone(), token: token);
+    var res = await _raw(method, path, body: body, query: query, form: form?.clone(), token: token, receiveTimeout: receiveTimeout);
     if (res.statusCode == 401 && auth && !optionalAuth) {
       token = await refreshSession();
-      if (token != null) res = await _raw(method, path, body: body, query: query, form: form?.clone(), token: token);
+      if (token != null) res = await _raw(method, path, body: body, query: query, form: form?.clone(), token: token, receiveTimeout: receiveTimeout);
     }
     return _parse(res);
   }
@@ -161,8 +164,8 @@ class ApiClient {
   Future<dynamic> get(String path, {Map<String, dynamic>? query, bool auth = true, bool optionalAuth = false}) async =>
       (await request('GET', path, query: query, auth: auth, optionalAuth: optionalAuth)).data;
 
-  Future<dynamic> post(String path, {Object? body, FormData? form, bool auth = true}) async =>
-      (await request('POST', path, body: body, form: form, auth: auth)).data;
+  Future<dynamic> post(String path, {Object? body, FormData? form, bool auth = true, Duration? receiveTimeout}) async =>
+      (await request('POST', path, body: body, form: form, auth: auth, receiveTimeout: receiveTimeout)).data;
 
   Future<dynamic> patch(String path, {Object? body}) async => (await request('PATCH', path, body: body)).data;
 
@@ -224,7 +227,9 @@ class ApiClient {
           bytes.addAll(chunk);
         }
       } on DioException catch (e) {
-        throw NetworkException('You appear to be offline', e);
+        // a slow server is not an offline device: say so (still a NetworkException so queued writes are kept and retried)
+      final slow = e.type == DioExceptionType.receiveTimeout || e.type == DioExceptionType.sendTimeout;
+      throw NetworkException(slow ? 'The server took too long to answer. Please try again.' : 'You appear to be offline', e);
       }
       throw _errorFromBytes(status, bytes);
     }

@@ -26,30 +26,30 @@ if (!aiEnabled) {
   console.warn('[ai] trip assistant disabled - set AI_PROVIDER and AI_API_KEY in .env (see .env.example)');
 }
 
-const TIMEOUT_MS = 60_000;
+const TIMEOUT_MS = 30_000;
 
 /** Statuses worth one more try: free tiers sometimes answer a one-off 403 or a 5xx on a valid request. */
 const TRANSIENT = new Set([403, 500, 502, 503, 504]);
 
-async function send(url: string, headers: Record<string, string>, body: unknown): Promise<Response | Error> {
+async function send(url: string, headers: Record<string, string>, body: unknown, timeoutMs: number): Promise<Response | Error> {
   try {
     return await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
     return err as Error;
   }
 }
 
-async function post(url: string, headers: Record<string, string>, body: unknown): Promise<unknown> {
-  let attempt = await send(url, headers, body);
+async function post(url: string, headers: Record<string, string>, body: unknown, timeoutMs: number): Promise<unknown> {
+  let attempt = await send(url, headers, body, timeoutMs);
   if (attempt instanceof Error || TRANSIENT.has(attempt.status)) {
     console.warn('[ai] transient failure, retrying once:', attempt instanceof Error ? attempt.message : attempt.status);
     await new Promise((resolve) => setTimeout(resolve, 1000));
-    attempt = await send(url, headers, body);
+    attempt = await send(url, headers, body, timeoutMs);
   }
   if (attempt instanceof Error) {
     console.warn('[ai] request failed:', attempt.message);
@@ -67,7 +67,7 @@ async function post(url: string, headers: Record<string, string>, body: unknown)
   return res.json();
 }
 
-async function viaGemini(system: string, messages: LlmMessage[]): Promise<string> {
+async function viaGemini(system: string, messages: LlmMessage[], timeoutMs: number): Promise<string> {
   const json = (await post(
     `${baseUrl}/models/${encodeURIComponent(model)}:generateContent`,
     { 'x-goog-api-key': env.ai.apiKey },
@@ -76,11 +76,12 @@ async function viaGemini(system: string, messages: LlmMessage[]): Promise<string
       contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
       generationConfig: { responseMimeType: 'application/json' },
     },
+    timeoutMs,
   )) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
   return (json.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
 }
 
-async function viaOpenAiCompatible(system: string, messages: LlmMessage[]): Promise<string> {
+async function viaOpenAiCompatible(system: string, messages: LlmMessage[], timeoutMs: number): Promise<string> {
   const json = (await post(
     `${baseUrl}/chat/completions`,
     env.ai.apiKey ? { Authorization: `Bearer ${env.ai.apiKey}` } : {},
@@ -90,14 +91,16 @@ async function viaOpenAiCompatible(system: string, messages: LlmMessage[]): Prom
       // some free OpenRouter models do not support JSON mode: the prompt asks for JSON anyway
       ...(provider !== 'openrouter' && { response_format: { type: 'json_object' } }),
     },
+    timeoutMs,
   )) as { choices?: { message?: { content?: string } }[] };
   return json.choices?.[0]?.message?.content ?? '';
 }
 
 /** Sends a conversation to the configured LLM and returns its raw text answer (JSON is requested). */
-export async function completeJson(system: string, messages: LlmMessage[]): Promise<string> {
+export async function completeJson(system: string, messages: LlmMessage[], opts: { timeoutMs?: number } = {}): Promise<string> {
+  const timeoutMs = opts.timeoutMs ?? TIMEOUT_MS;
   if (!aiEnabled) throw new ApiError(503, 'The AI assistant is not configured on this server');
-  const text = provider === 'gemini' ? await viaGemini(system, messages) : await viaOpenAiCompatible(system, messages);
+  const text = provider === 'gemini' ? await viaGemini(system, messages, timeoutMs) : await viaOpenAiCompatible(system, messages, timeoutMs);
   if (!text.trim()) throw new ApiError(502, 'The AI service returned an empty answer, please try again');
   return text;
 }

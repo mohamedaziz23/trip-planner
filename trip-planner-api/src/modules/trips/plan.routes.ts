@@ -5,7 +5,7 @@ import { aiLimiter } from '../../middleware/rateLimit';
 import { loadTripForMember } from '../../middleware/tripAccess';
 import { aiEnabled } from '../../lib/llm';
 import { ApiError } from '../../lib/http';
-import { generateTripPlan } from './plan.service';
+import { generateTripPlanWithRetry } from './plan.service';
 
 const router = Router();
 
@@ -17,7 +17,7 @@ const router = Router();
 router.post('/trips/:tripId/ai/plan', requireAuth, aiLimiter, async (req, res) => {
   if (!aiEnabled) throw new ApiError(503, 'The AI assistant is not configured on this server');
   const trip = await loadTripForMember(req);
-  send(res, await generateTripPlan(trip));
+  send(res, await generateTripPlanWithRetry(trip));
 });
 
 export default router;

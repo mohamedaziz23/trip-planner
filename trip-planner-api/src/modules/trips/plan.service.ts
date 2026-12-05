@@ -158,9 +158,12 @@ export async function generateTripPlan(trip: TripDoc): Promise<TripPlan> {
 
   const answer = await completeJson(systemPrompt(trip, days, existingNames, existingItems.map((i) => i.label)), [
     { role: 'user', content: `Plan my trip to ${trip.destination} for ${days} day(s).` },
-  ]);
+  ], { timeoutMs: 45_000 });
   const parsed = rawPlan.safeParse(parseJson(answer));
-  if (!parsed.success) throw new ApiError(502, 'The AI answered in an unexpected format, please try again');
+  if (!parsed.success) {
+    console.warn('[plan] unexpected answer shape:', JSON.stringify(parsed.error.issues.slice(0, 3)), '| start of answer:', answer.slice(0, 200).replace(/\s+/g, ' '));
+    throw new ApiError(502, 'The AI answered in an unexpected format, please try again');
+  }
 
   // ---- itinerary
   const known = new Set(existingNames.map((n) => n.toLowerCase()));
@@ -195,6 +198,7 @@ export async function generateTripPlan(trip: TripDoc): Promise<TripPlan> {
   }
   const itinerary = [...byDay.entries()].sort((a, b) => a[0] - b[0]).map(([d, places]) => ({ day: d, places }));
   if (!itinerary.some((d) => d.places.length > 0)) {
+    console.warn(`[plan] no usable place for "${trip.destination}" (${trip.country}): days in answer=${parsed.data.days.length}, dropped outside destination box=${dropped}, box=${JSON.stringify(box)}`);
     throw new ApiError(502, 'The AI could not find places for this destination, please try again');
   }
 
@@ -231,4 +235,29 @@ export async function generateTripPlan(trip: TripDoc): Promise<TripPlan> {
   }
 
   return { days: itinerary, budgetPlan: plan, checklist, droppedPlaces: dropped };
+}
+
+const countPlaces = (plan: TripPlan) => plan.days.reduce((n, d) => n + d.places.length, 0);
+
+/**
+ * Free-tier models sometimes cut their answer short or return an unusable shape. One more try is cheap,
+ * so retry once when the answer was unusable or has fewer than one place per planned day.
+ * Quota and configuration errors (429, 503) are not retried.
+ */
+export async function generateTripPlanWithRetry(trip: TripDoc): Promise<TripPlan> {
+  const days = Math.min(Math.max(1, Math.round((trip.endDate.getTime() - trip.startDate.getTime()) / 86_400_000) + 1), MAX_PLANNED_DAYS);
+  let first: TripPlan | null = null;
+  try {
+    first = await generateTripPlan(trip);
+    if (countPlaces(first) >= days) return first;
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status !== 502) throw err;
+  }
+  try {
+    const second = await generateTripPlan(trip);
+    return first && countPlaces(first) > countPlaces(second) ? first : second;
+  } catch (err) {
+    if (first) return first; // a thin plan is better than an error
+    throw err;
+  }
 }

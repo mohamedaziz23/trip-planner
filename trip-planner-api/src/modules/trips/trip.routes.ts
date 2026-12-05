@@ -47,7 +47,7 @@ const tripFields = {
   baseCurrency: z.string().length(3).toUpperCase(),
   preferences: preferencesSchema,
   // planned spending per expense category (from the AI plan)
-  budgetPlan: z.record(z.enum(EXPENSE_CATEGORIES), z.number().min(0).max(10_000_000)).optional(),
+  budgetPlan: z.partialRecord(z.enum(EXPENSE_CATEGORIES), z.number().min(0).max(10_000_000)).optional(),
 };
 
 const createSchema = z

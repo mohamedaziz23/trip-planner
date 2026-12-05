@@ -40,7 +40,7 @@ Future<PlanResult> generateAndApplyPlan(WidgetRef ref, Trip trip) async {
   await sync.flushOutbox();
   final Object? data;
   try {
-    data = await ref.read(apiClientProvider).post('/trips/${trip.id}/ai/plan');
+    data = await ref.read(apiClientProvider).post('/trips/${trip.id}/ai/plan', receiveTimeout: const Duration(seconds: 150));
   } on ApiException catch (e) {
     if (e.status == 404) throw ApiException(404, 'This trip is not on the server yet. Check your connection and try again.');
     rethrow;
@@ -142,7 +142,7 @@ class _AiPlanDialogState extends ConsumerState<_AiPlanDialog> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (_busy) ...[
             const Center(child: Padding(padding: EdgeInsets.symmetric(vertical: 12), child: CircularProgressIndicator())),
-            const Text('Choosing places for each day, splitting your budget and preparing the checklist. This can take up to 30 seconds.', style: TextStyle(color: muted)),
+            const Text('Choosing places for each day, splitting your budget and preparing the checklist. This can take up to a minute.', style: TextStyle(color: muted)),
           ] else ...[
             Text('Based on ${trip.destination}, your dates, budget and preferences, the AI will add:', style: const TextStyle(color: muted)),
             const SizedBox(height: 10),
