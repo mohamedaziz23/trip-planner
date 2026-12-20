@@ -15,6 +15,8 @@ import tripRoutes from './modules/trips/trip.routes';
 import invitationRoutes from './modules/trips/invitation.routes';
 import assistantRoutes from './modules/trips/assistant.routes';
 import planRoutes from './modules/trips/plan.routes';
+import discoverRoutes from './modules/trips/discover.routes';
+import itineraryChatRoutes from './modules/trips/itineraryChat.routes';
 import placeRoutes from './modules/places/place.routes';
 import expenseRoutes from './modules/expenses/expense.routes';
 import checklistRoutes from './modules/checklist/checklist.routes';
@@ -56,6 +58,8 @@ export function createApp() {
   api.use(invitationRoutes);
   api.use(assistantRoutes);
   api.use(planRoutes);
+  api.use(discoverRoutes);
+  api.use(itineraryChatRoutes);
   api.use(placeRoutes);
   api.use(expenseRoutes);
   api.use(checklistRoutes);

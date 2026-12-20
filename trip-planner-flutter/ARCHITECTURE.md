@@ -54,7 +54,8 @@ await sync.deleteDoc(Entity.places, trip.id, place.id);
 - `updateDoc(entity, tripId, id, changes, {localExtra})`: `changes` are the PATCH fields; `localExtra` is merged locally only.
 - The outbox is replayed in order (on reconnect, every 15 s, on resume). A `409` keeps the server copy and shows a notice.
 - `Entity` -> endpoint: `places`, `expenses`, `checklist`, `journal` live under `/trips/:tripId/<entity>`.
-- Online-only actions (invite, share link, cover upload, forum, admin, AI...) call `ref.read(apiClientProvider)` directly, disable themselves when `ref.watch(onlineProvider)` is false, and show `errorMessage(e)` through `toast(..., error: true)`.
+- Online-only actions (invite, share link, cover upload, forum, admin, AI, the Explore tab...) call `ref.read(apiClientProvider)` directly, disable themselves when `ref.watch(onlineProvider)` is false, and show `errorMessage(e)` through `toast(..., error: true)`.
+- `features/discover/` (Explore tab) is the pure form of that rule: flights, places to stay and day-by-day ideas are facts about the outside world, not trip data, so they are read online into `FutureProvider.family` (kept for the session with `ref.keepAlive()`, since an AI call is slow and Overpass is a shared free service) and never written to the local DB. Only what the traveller picks becomes a place, through the usual `createDoc`.
 
 Calling the API directly:
 

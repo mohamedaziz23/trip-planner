@@ -10,6 +10,7 @@ import '../../core/ui/widgets.dart';
 import '../../core/util/constants.dart';
 import '../../core/util/format.dart';
 import '../budget/budget_tab.dart';
+import '../discover/discover_tab.dart';
 import '../checklist/checklist_tab.dart';
 import '../home/sync_indicator.dart';
 import '../itinerary/itinerary_tab.dart';
@@ -18,7 +19,7 @@ import 'ai_plan.dart';
 import 'overview_tab.dart';
 import 'settings_tab.dart';
 
-/// One trip with its six tabs: Overview, Itinerary, Budget, Checklist, Journal, Settings.
+/// One trip with its seven tabs: Overview, Itinerary, Explore, Budget, Checklist, Journal, Settings.
 class TripScreen extends ConsumerWidget {
   const TripScreen({super.key, required this.tripId, this.initialTab = 0, this.offerPlan = false});
 
@@ -28,7 +29,7 @@ class TripScreen extends ConsumerWidget {
   /// Right after the trip was created: offer the AI plan in a pop-up.
   final bool offerPlan;
 
-  static const _tabs = ['Overview', 'Itinerary', 'Budget', 'Checklist', 'Journal', 'Settings'];
+  static const _tabs = ['Overview', 'Itinerary', 'Explore', 'Budget', 'Checklist', 'Journal', 'Settings'];
 
   void _back(BuildContext context) => context.canPop() ? context.pop() : context.go('/trips');
 
@@ -93,6 +94,7 @@ class TripScreen extends ConsumerWidget {
             child: TabBarView(children: [
               OverviewTab(trip: trip),
               ItineraryTab(trip: trip),
+              DiscoverTab(trip: trip),
               BudgetTab(trip: trip),
               ChecklistTab(trip: trip),
               JournalTab(trip: trip),
@@ -198,10 +200,11 @@ class _WebTripPageState extends State<_WebTripPage> {
           child: IndexedStack(index: _tab, children: [
             _TabHost(active: _tab == 0, child: OverviewTab(trip: trip, onOpenTab: (i) => setState(() => _tab = i))),
             _TabHost(active: _tab == 1, child: ItineraryTab(trip: trip)),
-            _TabHost(active: _tab == 2, child: BudgetTab(trip: trip)),
-            _TabHost(active: _tab == 3, child: ChecklistTab(trip: trip)),
-            _TabHost(active: _tab == 4, child: JournalTab(trip: trip)),
-            _TabHost(active: _tab == 5, child: SettingsTab(trip: trip)),
+            _TabHost(active: _tab == 2, child: DiscoverTab(trip: trip)),
+            _TabHost(active: _tab == 3, child: BudgetTab(trip: trip)),
+            _TabHost(active: _tab == 4, child: ChecklistTab(trip: trip)),
+            _TabHost(active: _tab == 5, child: JournalTab(trip: trip)),
+            _TabHost(active: _tab == 6, child: SettingsTab(trip: trip)),
           ]),
         ),
       ]),

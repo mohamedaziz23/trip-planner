@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { geocode } from '../../lib/geo';
 import { ApiError } from '../../lib/http';
 import { completeJson } from '../../lib/llm';
 import { CHECKLIST_CATEGORIES, ChecklistItemModel } from '../checklist/checklist.model';
@@ -59,35 +60,16 @@ interface Box {
   east: number;
 }
 
-const boxCache = new Map<string, Box | null>();
-
 /**
- * Bounding box of the destination (OpenStreetMap Nominatim, one request per trip plan).
+ * Bounding box of the destination, widened by ~0.3 degree (about 30 km) for suburbs and day trips.
  * Models are decent with famous landmarks but sometimes invent coordinates: a place outside the box
  * of the destination is dropped instead of showing a pin in the wrong country.
  */
 async function destinationBox(query: string): Promise<Box | null> {
-  if (boxCache.has(query)) return boxCache.get(query)!;
-  let box: Box | null = null;
-  try {
-    const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`, {
-      headers: { 'User-Agent': 'TripPlannerAcademicProject/1.0', 'Accept-Language': 'en' },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (res.ok) {
-      const rows = (await res.json()) as { boundingbox?: string[] }[];
-      const b = rows[0]?.boundingbox?.map(Number);
-      if (b && b.length === 4 && b.every(Number.isFinite)) {
-        // boundingbox = [south, north, west, east]; widen by ~0.3 degree (about 30 km) for suburbs and day trips
-        box = { south: b[0]! - 0.3, north: b[1]! + 0.3, west: b[2]! - 0.3, east: b[3]! + 0.3 };
-      }
-    }
-  } catch {
-    box = null;
-  }
-  if (boxCache.size > 200) boxCache.clear();
-  boxCache.set(query, box);
-  return box;
+  const place = await geocode(query);
+  if (!place?.box) return null;
+  const b = place.box;
+  return { south: b.south - 0.3, north: b.north + 0.3, west: b.west - 0.3, east: b.east + 0.3 };
 }
 
 const inside = (box: Box | null, lat: number, lng: number) =>
@@ -96,7 +78,15 @@ const inside = (box: Box | null, lat: number, lng: number) =>
 // ---------------------------------------------------------------- prompt
 const day = (d: Date) => d.toISOString().slice(0, 10);
 
-function systemPrompt(trip: TripDoc, days: number, existingPlaces: string[], existingChecklist: string[]): string {
+/** What the traveller asked for on top of the trip's own preferences. */
+export interface PlanOptions {
+  /** Free text from the traveller: themes, must-sees, things to avoid. Empty when not given. */
+  keywords: string;
+  /** Plan as if the itinerary were empty: existing places are neither listed nor filtered out. */
+  fresh: boolean;
+}
+
+function systemPrompt(trip: TripDoc, days: number, existingPlaces: string[], existingChecklist: string[], keywords: string): string {
   const p = trip.preferences;
   const t = p?.travellers;
   return `You are the planning engine of a trip planner. Propose a realistic plan for ONE trip and answer with a single JSON object, nothing else.
@@ -109,6 +99,7 @@ TRIP
 - Stay: ${p?.accommodation}; transport to the destination: ${p?.transport}
 - Travellers: ${t?.adults ?? 1} adult(s), ${t?.children ?? 0} child(ren), ${t?.infants ?? 0} infant(s)
 - Special needs: ${(p?.specialNeeds ?? []).join(', ') || 'none'}
+${keywords ? `- WHAT THE TRAVELLER ASKED FOR, in their own words (this matters more than the preferences above; honour it in every day of the plan): ${keywords}` : ''}
 ${existingPlaces.length ? `- Already in the itinerary (do not suggest again): ${existingPlaces.slice(0, 40).join('; ')}` : ''}
 ${existingChecklist.length ? `- Already in the packing list (do not repeat or rephrase): ${existingChecklist.slice(0, 80).join('; ')}` : ''}
 
@@ -146,7 +137,7 @@ function parseJson(text: string): unknown {
 
 // ---------------------------------------------------------------- main entry
 /** Asks the model for a plan and returns it after validation. Nothing is saved here. */
-export async function generateTripPlan(trip: TripDoc): Promise<TripPlan> {
+export async function generateTripPlan(trip: TripDoc, opts: PlanOptions): Promise<TripPlan> {
   const tripDays = Math.max(1, Math.round((trip.endDate.getTime() - trip.startDate.getTime()) / 86_400_000) + 1);
   const days = Math.min(tripDays, MAX_PLANNED_DAYS);
   const [existing, existingItems, box] = await Promise.all([
@@ -154,10 +145,15 @@ export async function generateTripPlan(trip: TripDoc): Promise<TripPlan> {
     ChecklistItemModel.find({ trip: trip._id }).select('label').lean(),
     destinationBox(`${trip.destination}, ${trip.country}`),
   ]);
-  const existingNames = existing.map((p) => p.name);
+  // "fresh" means the traveller is about to replace the itinerary, so what is in it now is irrelevant:
+  // hiding it from the prompt is what lets a full trip be planned again instead of being all duplicates.
+  const existingNames = opts.fresh ? [] : existing.map((p) => p.name);
 
-  const answer = await completeJson(systemPrompt(trip, days, existingNames, existingItems.map((i) => i.label)), [
-    { role: 'user', content: `Plan my trip to ${trip.destination} for ${days} day(s).` },
+  const answer = await completeJson(systemPrompt(trip, days, existingNames, existingItems.map((i) => i.label), opts.keywords), [
+    {
+      role: 'user',
+      content: `Plan my trip to ${trip.destination} for ${days} day(s).${opts.keywords ? ` I want it to be about: ${opts.keywords}.` : ''}`,
+    },
   ], { timeoutMs: 45_000 });
   const parsed = rawPlan.safeParse(parseJson(answer));
   if (!parsed.success) {
@@ -168,6 +164,7 @@ export async function generateTripPlan(trip: TripDoc): Promise<TripPlan> {
   // ---- itinerary
   const known = new Set(existingNames.map((n) => n.toLowerCase()));
   let dropped = 0;
+  let duplicates = 0;
   const byDay = new Map<number, PlanPlace[]>();
   for (const d of parsed.data.days) {
     if (d.day > days) continue;
@@ -177,7 +174,10 @@ export async function generateTripPlan(trip: TripDoc): Promise<TripPlan> {
       const place = rawPlace.safeParse(item);
       if (!place.success) continue;
       const v = place.data;
-      if (known.has(v.name.toLowerCase())) continue;
+      if (known.has(v.name.toLowerCase())) {
+        duplicates++;
+        continue;
+      }
       if (!inside(box, v.lat, v.lng)) {
         dropped++;
         continue;
@@ -198,7 +198,15 @@ export async function generateTripPlan(trip: TripDoc): Promise<TripPlan> {
   }
   const itinerary = [...byDay.entries()].sort((a, b) => a[0] - b[0]).map(([d, places]) => ({ day: d, places }));
   if (!itinerary.some((d) => d.places.length > 0)) {
-    console.warn(`[plan] no usable place for "${trip.destination}" (${trip.country}): days in answer=${parsed.data.days.length}, dropped outside destination box=${dropped}, box=${JSON.stringify(box)}`);
+    console.warn(`[plan] no usable place for "${trip.destination}" (${trip.country}): days in answer=${parsed.data.days.length}, dropped outside destination box=${dropped}, dropped as duplicates=${duplicates}, box=${JSON.stringify(box)}`);
+    // A full itinerary is the usual cause: the model can only answer with the same famous places, and
+    // every one of them is already planned. Say that, instead of blaming the AI for a plan it did give.
+    if (duplicates > 0 && !opts.fresh) {
+      throw new ApiError(
+        409,
+        'Everything the AI suggested is already in your itinerary. Choose "Replace the itinerary", or add a few keywords to point it somewhere new.',
+      );
+    }
     throw new ApiError(502, 'The AI could not find places for this destination, please try again');
   }
 
@@ -244,17 +252,17 @@ const countPlaces = (plan: TripPlan) => plan.days.reduce((n, d) => n + d.places.
  * so retry once when the answer was unusable or has fewer than one place per planned day.
  * Quota and configuration errors (429, 503) are not retried.
  */
-export async function generateTripPlanWithRetry(trip: TripDoc): Promise<TripPlan> {
+export async function generateTripPlanWithRetry(trip: TripDoc, opts: PlanOptions): Promise<TripPlan> {
   const days = Math.min(Math.max(1, Math.round((trip.endDate.getTime() - trip.startDate.getTime()) / 86_400_000) + 1), MAX_PLANNED_DAYS);
   let first: TripPlan | null = null;
   try {
-    first = await generateTripPlan(trip);
+    first = await generateTripPlan(trip, opts);
     if (countPlaces(first) >= days) return first;
   } catch (err) {
     if (!(err instanceof ApiError) || err.status !== 502) throw err;
   }
   try {
-    const second = await generateTripPlan(trip);
+    const second = await generateTripPlan(trip, opts);
     return first && countPlaces(first) > countPlaces(second) ? first : second;
   } catch (err) {
     if (first) return first; // a thin plan is better than an error

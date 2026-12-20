@@ -98,7 +98,7 @@ docs/                    spécification métier et fiches par membre (PDF)
 
 ### Client Flutter
 
-Le dossier [`trip-planner-flutter/`](trip-planner-flutter/README.md) contient une version **Flutter** de l'application. Elle réutilise l'API Express sans la réécrire et reprend les 7 modules, le mode hors ligne (base locale Hive + file d'écritures rejouée) et l'assistant IA. Seuls deux changements rétro-compatibles ont été faits côté API : un **mode natif** pour l'authentification (le token de rafraîchissement transite dans le corps au lieu d'un cookie, avec l'en-tête `X-Client-Type: native`) et une liste d'origines CORS (`CLIENT_ORIGIN` accepte plusieurs valeurs séparées par des virgules). Le PWA fonctionne comme avant. Voir le [README du client Flutter](trip-planner-flutter/README.md) pour le lancement, la construction de l'APK et les limites.
+Le dossier [`trip-planner-flutter/`](trip-planner-flutter/README.md) contient une version **Flutter** de l'application. Elle réutilise l'API Express sans la réécrire et reprend les 7 modules, le mode hors ligne (base locale Hive + file d'écritures rejouée) et l'assistant IA. Les changements faits côté API sont rétro-compatibles : un **mode natif** pour l'authentification (le token de rafraîchissement transite dans le corps au lieu d'un cookie, avec l'en-tête `X-Client-Type: native`), une liste d'origines CORS (`CLIENT_ORIGIN` accepte plusieurs valeurs séparées par des virgules), et les points d'entrée **`/trips/:id/discover/*`** qui alimentent l'onglet **Explore** du client Flutter (vols estimés par l'IA avec des liens de réservation, hébergements autour de la destination via OpenStreetMap — avec un niveau de prix et un prix estimé par nuit —, un hébergement par nuit proche de ce qui est prévu chaque jour, et des idées d'activités jour par jour ; ils ne font que proposer, rien n'est enregistré), ainsi que **`/trips/:id/ai/itinerary-chat`**, qui permet de modifier l'itinéraire en langage naturel : l'assistant **propose** les changements, l'utilisateur confirme. Le PWA fonctionne comme avant. Voir le [README du client Flutter](trip-planner-flutter/README.md) pour le lancement, la construction de l'APK et les limites.
 
 ---
 
@@ -257,7 +257,7 @@ Toutes les réponses suivent l'enveloppe `{ data, message, errors }`.
 | `POST /invitations/:token/accept` | connecté | Rejoint le voyage (l'email du compte doit être l'adresse invitée) |
 | `GET /ai/status` | public | Indique si l'assistant IA est configuré |
 | `POST /ai/trip-assistant` | connecté | Un tour de conversation de l'assistant (voir 5.7) |
-| `POST /trips/:id/ai/plan` | participant | Propose un plan IA (lieux par jour, budget prévu par catégorie, éléments de checklist propres à la destination). Ne sauvegarde rien : le client enregistre ensuite les propositions par les routes habituelles, donc tout reste modifiable |
+| `POST /trips/:id/ai/plan` | participant | Propose un plan IA (lieux par jour, budget prévu par catégorie, éléments de checklist propres à la destination). Corps facultatif `{ keywords?, fresh? }` : `keywords` est le texte libre du voyageur (« plages, temples, street food »), prioritaire sur les préférences enregistrées ; `fresh: true` planifie comme si l'itinéraire était vide — sans quoi un voyage déjà complet ne reçoit que des doublons et la route répond **409**. Ne sauvegarde rien : le client enregistre ensuite les propositions par les routes habituelles (et supprime lui-même les lieux remplacés), donc tout reste modifiable |
 
 ### 5.5 Règles métier
 

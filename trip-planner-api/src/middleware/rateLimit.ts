@@ -39,6 +39,15 @@ export const aiLimiter = rateLimit({
   message: tooMany,
 });
 
+/** Destination discovery hits OpenStreetMap's shared Overpass service: keep it polite, 30 per 15 minutes per IP. */
+export const discoverLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: tooMany,
+});
+
 /** General API safety net. */
 export const apiLimiter = rateLimit({
   windowMs: 60 * 1000,

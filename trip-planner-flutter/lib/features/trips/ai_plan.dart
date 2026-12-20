@@ -16,11 +16,14 @@ import '../itinerary/itinerary_logic.dart';
 
 /// What the AI plan added, for the confirmation message.
 class PlanResult {
-  const PlanResult({required this.places, required this.checklist, required this.hasBudget});
+  const PlanResult({required this.places, required this.checklist, required this.hasBudget, this.removed = 0});
 
   final int places;
   final int checklist;
   final bool hasBudget;
+
+  /// Places deleted because the traveller asked for the itinerary to be replaced.
+  final int removed;
 
   String get message {
     final parts = [
@@ -28,19 +31,31 @@ class PlanResult {
       if (hasBudget) 'a planned budget',
       if (checklist > 0) '$checklist checklist item${checklist == 1 ? '' : 's'}',
     ];
-    return 'AI plan added: ${parts.join(', ')}. Edit or delete anything you do not like.';
+    final added = 'AI plan added: ${parts.join(', ')}.';
+    return removed > 0
+        ? '$added $removed old place${removed == 1 ? ' was' : 's were'} removed. Edit or delete anything you do not like.'
+        : '$added Edit or delete anything you do not like.';
   }
 }
 
 /// Asks the API for a plan, then saves it through the normal offline-first writes
 /// (places, planned budget on the trip, checklist items), so everything stays editable.
-Future<PlanResult> generateAndApplyPlan(WidgetRef ref, Trip trip) async {
+///
+/// [keywords] is free text from the traveller ("beaches, temples, street food") that the server
+/// weighs above the stored preferences. [replace] empties the itinerary first: without it a trip
+/// that is already planned gets nothing back, because every place the model knows is already there.
+/// The old places are deleted only AFTER the plan arrives, so a failed call costs nothing.
+Future<PlanResult> generateAndApplyPlan(WidgetRef ref, Trip trip, {String keywords = '', bool replace = false}) async {
   final sync = ref.read(syncProvider.notifier);
   // the trip must exist on the server before the AI can plan it
   await sync.flushOutbox();
   final Object? data;
   try {
-    data = await ref.read(apiClientProvider).post('/trips/${trip.id}/ai/plan', receiveTimeout: const Duration(seconds: 150));
+    data = await ref.read(apiClientProvider).post(
+          '/trips/${trip.id}/ai/plan',
+          body: {'keywords': keywords, 'fresh': replace},
+          receiveTimeout: const Duration(seconds: 150),
+        );
   } on ApiException catch (e) {
     if (e.status == 404) throw ApiException(404, 'This trip is not on the server yet. Check your connection and try again.');
     rethrow;
@@ -48,7 +63,15 @@ Future<PlanResult> generateAndApplyPlan(WidgetRef ref, Trip trip) async {
   final plan = asMap(data);
 
   // ---- itinerary: new places go after the ones already on that day
-  final existing = ref.read(placesProvider(trip.id)).value ?? const <Place>[];
+  var existing = ref.read(placesProvider(trip.id)).value ?? const <Place>[];
+  var removed = 0;
+  if (replace && existing.isNotEmpty) {
+    for (final p in existing) {
+      await sync.deleteDoc(Entity.places, trip.id, p.id);
+      removed++;
+    }
+    existing = const <Place>[];
+  }
   final byDay = groupByDay(existing);
   var places = 0;
   for (final day in asMapList(plan['days'])) {
@@ -90,7 +113,7 @@ Future<PlanResult> generateAndApplyPlan(WidgetRef ref, Trip trip) async {
     );
     items++;
   }
-  return PlanResult(places: places, checklist: items, hasBudget: budget.isNotEmpty);
+  return PlanResult(places: places, checklist: items, hasBudget: budget.isNotEmpty, removed: removed);
 }
 
 /// Pop-up that offers the AI plan. Returns the result when a plan was added, null otherwise.
@@ -109,9 +132,42 @@ class _AiPlanDialog extends ConsumerStatefulWidget {
   ConsumerState<_AiPlanDialog> createState() => _AiPlanDialogState();
 }
 
+/// Starting points for the keyword field: one tap is faster than typing, and they show the
+/// traveller what kind of words the plan actually reacts to.
+const _keywordHints = <String>[
+  'beaches and sunsets',
+  'temples and culture',
+  'street food',
+  'hiking and nature',
+  'nightlife',
+  'museums',
+  'off the beaten track',
+  'relaxed, few places a day',
+];
+
 class _AiPlanDialogState extends ConsumerState<_AiPlanDialog> {
+  final _keywords = TextEditingController();
   bool _busy = false;
+  bool _replace = false;
   String? _error;
+
+  @override
+  void dispose() {
+    _keywords.dispose();
+    super.dispose();
+  }
+
+  /// Places already planned: how many would be thrown away by "replace", and the reason the plan
+  /// comes back empty when they are kept.
+  int get _existing => (ref.watch(placesProvider(widget.trip.id)).value ?? const <Place>[]).length;
+
+  void _addHint(String hint) {
+    final text = _keywords.text.trim();
+    if (text.toLowerCase().contains(hint.toLowerCase())) return;
+    _keywords.text = text.isEmpty ? hint : '$text, $hint';
+    _keywords.selection = TextSelection.collapsed(offset: _keywords.text.length);
+    setState(() {});
+  }
 
   Future<void> _run() async {
     setState(() {
@@ -119,7 +175,7 @@ class _AiPlanDialogState extends ConsumerState<_AiPlanDialog> {
       _error = null;
     });
     try {
-      final result = await generateAndApplyPlan(ref, widget.trip);
+      final result = await generateAndApplyPlan(ref, widget.trip, keywords: _keywords.text.trim(), replace: _replace);
       if (mounted) Navigator.of(context).pop(result);
     } catch (e) {
       if (mounted) {
@@ -134,39 +190,86 @@ class _AiPlanDialogState extends ConsumerState<_AiPlanDialog> {
   @override
   Widget build(BuildContext context) {
     final trip = widget.trip;
+    final existing = _existing;
     return AlertDialog(
       icon: const CircleAvatar(backgroundColor: brandLight, foregroundColor: brandDark, child: Icon(Icons.auto_awesome)),
       title: Text(_busy ? 'Planning your trip…' : 'Let the AI plan your trip?', textAlign: TextAlign.center),
       content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (_busy) ...[
-            const Center(child: Padding(padding: EdgeInsets.symmetric(vertical: 12), child: CircularProgressIndicator())),
-            const Text('Choosing places for each day, splitting your budget and preparing the checklist. This can take up to a minute.', style: TextStyle(color: muted)),
-          ] else ...[
-            Text('Based on ${trip.destination}, your dates, budget and preferences, the AI will add:', style: const TextStyle(color: muted)),
-            const SizedBox(height: 10),
-            _bullet(Icons.map_outlined, 'Places for each day of the itinerary'),
-            _bullet(Icons.account_balance_wallet_outlined, 'A planned budget per category'),
-            _bullet(Icons.checklist, 'Packing items specific to the destination'),
-            const SizedBox(height: 10),
-            const Text('You can edit or delete anything afterwards.', style: TextStyle(fontWeight: FontWeight.w600)),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(color: const Color(0xFFFEE2E2), borderRadius: BorderRadius.circular(8)),
-                child: Text(_error!, style: const TextStyle(color: danger, fontSize: 13)),
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: _busy
+            ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: const [
+                Center(child: Padding(padding: EdgeInsets.symmetric(vertical: 12), child: CircularProgressIndicator())),
+                Text('Choosing places for each day, splitting your budget and preparing the checklist. This can take up to a minute.', style: TextStyle(color: muted)),
+              ])
+            : SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Based on ${trip.destination}, your dates, budget and preferences, the AI will add:', style: const TextStyle(color: muted)),
+                  const SizedBox(height: 10),
+                  _bullet(Icons.map_outlined, 'Places for each day of the itinerary'),
+                  _bullet(Icons.account_balance_wallet_outlined, 'A planned budget per category'),
+                  _bullet(Icons.checklist, 'Packing items specific to the destination'),
+                  const SizedBox(height: 14),
+                  const Text('What do you want this trip to be about?', style: TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: _keywords,
+                    maxLength: 400,
+                    minLines: 1,
+                    maxLines: 3,
+                    textInputAction: TextInputAction.done,
+                    decoration: const InputDecoration(
+                      hintText: 'beaches, temples, street food, no early mornings…',
+                      counterText: '',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 6, runSpacing: 6, children: [
+                    for (final hint in _keywordHints)
+                      ActionChip(
+                        label: Text(hint, style: const TextStyle(fontSize: 12)),
+                        onPressed: () => _addHint(hint),
+                      ),
+                  ]),
+                  if (existing > 0) ...[
+                    const SizedBox(height: 10),
+                    SwitchListTile(
+                      value: _replace,
+                      onChanged: (v) => setState(() => _replace = v),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Replace the itinerary', style: TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: Text(
+                        _replace
+                            ? 'The $existing place${existing == 1 ? '' : 's'} already planned will be deleted and the AI will start from scratch.'
+                            : 'Keeps the $existing place${existing == 1 ? '' : 's'} already planned and only adds new ones — the AI may find nothing left to add.',
+                        style: const TextStyle(color: muted, fontSize: 12),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 6),
+                  const Text('You can edit or delete anything afterwards.', style: TextStyle(fontWeight: FontWeight.w600)),
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(color: const Color(0xFFFEE2E2), borderRadius: BorderRadius.circular(8)),
+                      child: Text(_error!, style: const TextStyle(color: danger, fontSize: 13)),
+                    ),
+                  ],
+                ]),
               ),
-            ],
-          ],
-        ]),
       ),
       actions: _busy
           ? null
           : [
               TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Not now')),
-              FilledButton.icon(onPressed: _run, icon: const Icon(Icons.auto_awesome, size: 18), label: Text(_error == null ? 'Generate the plan' : 'Try again')),
+              FilledButton.icon(
+                onPressed: _run,
+                icon: Icon(_replace ? Icons.autorenew : Icons.auto_awesome, size: 18),
+                label: Text(_replace ? 'Replace and generate' : (_error == null ? 'Generate the plan' : 'Try again')),
+              ),
             ],
     );
   }

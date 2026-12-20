@@ -20,6 +20,7 @@ import '../../core/util/format.dart';
 import '../../core/util/json.dart';
 import '../../core/util/object_id.dart';
 import 'day_section.dart';
+import 'itinerary_chat.dart';
 import 'itinerary_logic.dart';
 import 'place_form.dart';
 import 'trip_map.dart';
@@ -220,11 +221,21 @@ class _ItineraryTabState extends ConsumerState<ItineraryTab> {
     }
     return Scaffold(
       backgroundColor: Colors.transparent,
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openForm(day: _defaultDay),
-        icon: const Icon(Icons.add_location_alt_outlined),
-        label: const Text('Add place'),
-      ),
+      floatingActionButton: Column(mainAxisSize: MainAxisSize.min, children: [
+        FloatingActionButton.small(
+          heroTag: 'itinerary-chat',
+          onPressed: online ? () => showItineraryChat(context, trip) : null,
+          tooltip: 'Change the itinerary by asking',
+          child: const Icon(Icons.auto_awesome),
+        ),
+        const SizedBox(height: 10),
+        FloatingActionButton.extended(
+          heroTag: 'itinerary-add',
+          onPressed: () => _openForm(day: _defaultDay),
+          icon: const Icon(Icons.add_location_alt_outlined),
+          label: const Text('Add place'),
+        ),
+      ]),
       body: places.when(
         loading: () => const LoadingBlock(label: 'Loading itinerary...'),
         error: (e, _) => ErrorBlock(message: errorMessage(e), onRetry: () => ref.invalidate(placesProvider(trip.id))),
@@ -332,6 +343,13 @@ class _ItineraryTabState extends ConsumerState<ItineraryTab> {
     final listChildren = <Widget>[
       Row(children: [
         Expanded(child: Text('Itinerary', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600, color: ink))),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(minimumSize: webSmallButton, padding: const EdgeInsets.symmetric(horizontal: 14)),
+          onPressed: online ? () => showItineraryChat(context, trip) : null,
+          icon: const Icon(Icons.auto_awesome, size: 18),
+          label: const Text('Ask to change'),
+        ),
+        const SizedBox(width: 8),
         FilledButton.icon(
           style: FilledButton.styleFrom(minimumSize: webSmallButton, padding: const EdgeInsets.symmetric(horizontal: 14)),
           onPressed: () => _openForm(day: _filter > 0 ? _filter : 1),

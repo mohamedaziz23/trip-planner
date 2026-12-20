@@ -118,9 +118,9 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
       final desktop = isDesktopLayout(context);
       final stats = [
         stat(Icons.map_outlined, 'Places', '${places.length}', '$scheduled scheduled over ${trip.days} days', 1),
-        stat(Icons.account_balance_wallet_outlined, 'Spent', formatMoney(spent, trip.baseCurrency), trip.budget > 0 ? '$pct% of ${formatMoney(trip.budget, trip.baseCurrency)}' : 'No budget set', 2, warn: trip.budget > 0 && pct >= 80),
-        stat(Icons.checklist, 'Packed', '$packed/${checklist.length}', 'checklist items', 3),
-        stat(Icons.menu_book_outlined, 'Journal', '${journal.length}', 'entries', 4),
+        stat(Icons.account_balance_wallet_outlined, 'Spent', formatMoney(spent, trip.baseCurrency), trip.budget > 0 ? '$pct% of ${formatMoney(trip.budget, trip.baseCurrency)}' : 'No budget set', 3, warn: trip.budget > 0 && pct >= 80),
+        stat(Icons.checklist, 'Packed', '$packed/${checklist.length}', 'checklist items', 4),
+        stat(Icons.menu_book_outlined, 'Journal', '${journal.length}', 'entries', 5),
       ];
       final dayByDay = SectionCard(
         title: 'Day by day',
@@ -217,9 +217,9 @@ class _OverviewTabState extends ConsumerState<OverviewTab> {
               childAspectRatio: 2.2,
               children: [
                 stat(Icons.map_outlined, 'Places', '${places.length}', '$scheduled scheduled over ${trip.days} days', 1),
-                stat(Icons.account_balance_wallet_outlined, 'Spent', formatMoney(spent, trip.baseCurrency), trip.budget > 0 ? '$pct% of ${formatMoney(trip.budget, trip.baseCurrency)}' : 'No budget set', 2, warn: trip.budget > 0 && pct >= 80),
-                stat(Icons.checklist, 'Packed', '$packed/${checklist.length}', 'checklist items', 3),
-                stat(Icons.menu_book_outlined, 'Journal', '${journal.length}', 'entries', 4),
+                stat(Icons.account_balance_wallet_outlined, 'Spent', formatMoney(spent, trip.baseCurrency), trip.budget > 0 ? '$pct% of ${formatMoney(trip.budget, trip.baseCurrency)}' : 'No budget set', 3, warn: trip.budget > 0 && pct >= 80),
+                stat(Icons.checklist, 'Packed', '$packed/${checklist.length}', 'checklist items', 4),
+                stat(Icons.menu_book_outlined, 'Journal', '${journal.length}', 'entries', 5),
               ],
             ),
             const SizedBox(height: 12),
