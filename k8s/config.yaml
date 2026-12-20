@@ -1,0 +1,44 @@
+# Non-secret configuration shared by the API pod.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-config
+  namespace: trip-planner
+data:
+  NODE_ENV: "production"
+  PORT: "4000"
+  # Public URL of the API as seen by the browser. Because the web pod proxies
+  # /api/v1 and /uploads, the browser only ever sees the web origin, so set this
+  # to your public site URL (the ALB host / your domain).
+  API_PUBLIC_URL: "https://trip.example.com"
+  CLIENT_ORIGIN: "https://trip.example.com"
+  COOKIE_SECURE: "true"
+  COOKIE_SAMESITE: "lax"
+  GEMINI_MODEL: "gemini-2.5-flash"
+---
+# Secret values. DO NOT commit real values. Create it from the CLI instead:
+#
+#   kubectl -n trip-planner create secret generic api-secrets \
+#     --from-literal=MONGODB_URI='mongodb+srv://USER:PASS@cluster0.yalgvgy.mongodb.net/trip-planner?retryWrites=true&w=majority' \
+#     --from-literal=JWT_ACCESS_SECRET="$(openssl rand -hex 32)" \
+#     --from-literal=JWT_REFRESH_SECRET="$(openssl rand -hex 32)" \
+#     --from-literal=GEMINI_API_KEY='...' \
+#     --from-literal=CLOUDINARY_CLOUD_NAME='...' \
+#     --from-literal=CLOUDINARY_API_KEY='...' \
+#     --from-literal=CLOUDINARY_API_SECRET='...'
+#
+# The template below is for reference only (placeholder values).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: api-secrets
+  namespace: trip-planner
+type: Opaque
+stringData:
+  MONGODB_URI: "REPLACE_ME"
+  JWT_ACCESS_SECRET: "REPLACE_ME"
+  JWT_REFRESH_SECRET: "REPLACE_ME"
+  GEMINI_API_KEY: ""
+  CLOUDINARY_CLOUD_NAME: ""
+  CLOUDINARY_API_KEY: ""
+  CLOUDINARY_API_SECRET: ""

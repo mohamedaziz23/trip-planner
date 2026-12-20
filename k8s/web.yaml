@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trip-planner-web
+  namespace: trip-planner
+  labels: { app: trip-planner-web }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: trip-planner-web }
+  template:
+    metadata:
+      labels: { app: trip-planner-web }
+    spec:
+      imagePullSecrets:
+        - name: regcred
+      containers:
+        - name: web
+          image: REGISTRY/trip-planner-web:v1   # e.g. docker.io/<user>/trip-planner-web:v1 or ghcr.io/<user>/trip-planner-web:v1
+          ports:
+            - containerPort: 3000
+          env:
+            # Next.js proxies /api/v1 and /uploads here (cluster-internal DNS).
+            - name: API_URL
+              value: "http://trip-planner-api:4000"
+            - name: NODE_ENV
+              value: "production"
+          readinessProbe:
+            httpGet: { path: /, port: 3000 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /, port: 3000 }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests: { cpu: "100m", memory: "256Mi" }
+            limits: { cpu: "500m", memory: "512Mi" }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: trip-planner-web
+  namespace: trip-planner
+spec:
+  type: ClusterIP
+  selector: { app: trip-planner-web }
+  ports:
+    - port: 80
+      targetPort: 3000

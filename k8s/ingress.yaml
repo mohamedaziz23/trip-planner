@@ -1,0 +1,30 @@
+# Public entry point. Requires the AWS Load Balancer Controller installed on the
+# cluster (it provisions an ALB from this Ingress).
+# Docs: https://kubernetes-sigs.github.io/aws-load-balancer-controller/
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: trip-planner
+  namespace: trip-planner
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+    # For HTTPS, attach an ACM certificate and redirect HTTP -> HTTPS:
+    # alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:<REGION>:<ACCOUNT>:certificate/<ID>
+    # alb.ingress.kubernetes.io/ssl-redirect: '443'
+    alb.ingress.kubernetes.io/healthcheck-path: /
+spec:
+  ingressClassName: alb
+  rules:
+    - host: trip.example.com      # replace with your domain (or drop `host` to use the ALB DNS name)
+      http:
+        paths:
+          # Everything goes to the web pod; it proxies /api/v1 and /uploads to the API.
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: trip-planner-web
+                port:
+                  number: 80
